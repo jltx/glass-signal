@@ -10,6 +10,22 @@ A Claude Code mod that restyles the transcript: a dark glass theme over a drifti
 
 Diffs appear only for calls made while the mod is loaded. Shell diffs appear only inside git repositories.
 
+## Screenshots
+
+Mockups of the desktop app with the mod on, using an imaginary project.
+
+**Callouts and tool badges:** a Bottom line at the top, white headings over grey body text, and each callout in its label's color.
+
+![A reply with a Bottom line, a heading, and Cause, Fix, Risk and Needs you callouts under badged tool rows](docs/transcript.png)
+
+**Inline diffs:** patches under a folded tool group and a shell row, and the "Changes this turn" row above the prompt.
+
+![Diff cards under a folded tool group and a shell command, with a Changes this turn summary above the prompt](docs/diffs.png)
+
+**Session timeline:** `/timeline` shows each tool call as a colored cell, counts by kind, failures, and files touched.
+
+![The session timeline pane beside a transcript with a failed test run and Verified and TODO callouts](docs/timeline.png)
+
 ## Install
 
 At the prompt of a terminal session:
