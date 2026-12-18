@@ -1,0 +1,5 @@
+{
+  "name": "glass-signal",
+  "owner": { "name": "jltx" },
+  "plugins": [{ "name": "glass-signal", "source": "./" }]
+}
