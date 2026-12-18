@@ -28,6 +28,36 @@ const APP_DRAWN_DIFF_TOOLS = new Set(['Edit', 'Write'])
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
+const CELLS_PER_ROW = 16
+const CELL_WIDTH = 14
+const CELL_HEIGHT = 18
+const CELL_GAP = 4
+const FAILED_CELL_COLOR = '#ff6b6b'
+
+function escapedForXml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function timelineCellsSvg(recent: readonly ToolCallRecord[]): { source: string; width: number; height: number } {
+  const rowCount = Math.ceil(recent.length / CELLS_PER_ROW)
+  const width = Math.min(recent.length, CELLS_PER_ROW) * (CELL_WIDTH + CELL_GAP) - CELL_GAP
+  const height = rowCount * (CELL_HEIGHT + CELL_GAP) - CELL_GAP
+  const cells = recent.map((call, index) => {
+    const x = (index % CELLS_PER_ROW) * (CELL_WIDTH + CELL_GAP)
+    const y = Math.floor(index / CELLS_PER_ROW) * (CELL_HEIGHT + CELL_GAP)
+    const color = call.hasFailed ? FAILED_CELL_COLOR : swatchByLabel(call.kind).foreground
+    const opacity = call.isDone ? 1 : 0.35
+    const status = call.hasFailed ? ' (failed)' : call.isDone ? '' : ' (running)'
+    const tooltip = escapedForXml(`${call.tool}${call.filePath ? ` · ${call.filePath}` : ''}${status}`)
+    return `<rect x="${x}" y="${y}" width="${CELL_WIDTH}" height="${CELL_HEIGHT}" rx="3" fill="${color}" fill-opacity="${opacity}"><title>${tooltip}</title></rect>`
+  })
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${cells.join('')}</svg>`,
+    width,
+    height,
+  }
+}
+
 function DiffCards({ ui, callDiffList, isShowingPaths }: { ui: Elements; callDiffList: readonly CallDiff[]; isShowingPaths: boolean }) {
   const { Box, Text, Code } = ui
   return (
@@ -373,15 +403,33 @@ export const register: Register = on => {
       .slice(-FILES_SHOWN)
       .reverse()
 
-    return (
-      <Box flexDirection="column" gap="sm">
-        <Text color="#9a9fc4" size="footnote">{`Last ${recent.length} of ${recorded.length} tool calls`}</Text>
+    let cells
+    if (e.surface === 'desktop' || e.surface === 'mobile') {
+      const { Svg } = $.ui.resolve(e)
+      const cellsSvg = timelineCellsSvg(recent)
+      cells = (
+        <Svg
+          source={cellsSvg.source}
+          width={cellsSvg.width}
+          height={cellsSvg.height}
+          isInteractive
+          alt={`The last ${recent.length} tool calls as colored cells, oldest first`}
+        />
+      )
+    } else {
+      cells = (
         <Box flexDirection="row" flexWrap="wrap">
           {recent.map(call => {
             const swatch = call.hasFailed ? FAILED_SWATCH : swatchByLabel(call.kind)
             return <Text backgroundColor={call.isDone ? swatch.foreground : swatch.background}>{' '}</Text>
           })}
         </Box>
+      )
+    }
+    return (
+      <Box flexDirection="column" gap="md" backgroundColor="#151733f2" borderStyle="round" borderColor="#ffffff26" padding={1}>
+        <Text color="#9a9fc4" size="footnote">{`Last ${recent.length} of ${recorded.length} tool calls`}</Text>
+        {cells}
         <Box flexDirection="row" flexWrap="wrap" gap="sm">
           {countsByKind.map(({ kind, count }) => (
             <Text backgroundColor={kind.background} color={kind.foreground} mono size="footnote">{` ${kind.label} ${count} `}</Text>
@@ -391,10 +439,10 @@ export const register: Register = on => {
           )}
         </Box>
         {touchedFiles.length > 0 && (
-          <Box flexDirection="column">
+          <Box flexDirection="column" gap="xs">
             <Text color="#9a9fc4" size="footnote">Files touched</Text>
             {touchedFiles.map(path => (
-              <Text mono size="footnote" wrap="truncate-start">{path}</Text>
+              <Text color="#d8dcf0" mono size="footnote" wrap="truncate-start">{path}</Text>
             ))}
           </Box>
         )}

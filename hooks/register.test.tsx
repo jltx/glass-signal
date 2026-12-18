@@ -120,7 +120,21 @@ test('the timeline pane counts tool calls by kind', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /SHELL 1/ }))?.text).toBe(' SHELL 1 ')
   expect((await ui.find({ type: 'Text', text: /READ 1/ }))?.text).toBe(' READ 1 ')
   expect(await ui.find({ type: 'Text', text: /\/src\/app\.ts/ })).toBeDefined()
+  const cells = await ui.find({ type: 'Svg' })
+  expect(String(cells?.props.source).match(/<rect /g)?.length).toBe(2)
+  expect(String(cells?.props.source)).toContain('<title>Read · /src/app.ts</title>')
   await ui.unmount()
+
+  const inTerminal = await $.ui.mount({
+    plugin: 'glass-signal',
+    component: 'Pane',
+    requestId: 'glass-signal-timeline',
+    surface: 'terminal',
+    props: { title: 'Session timeline', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  })
+  expect(await inTerminal.find({ type: 'Svg' })).toBeUndefined()
+  expect(await inTerminal.find({ type: 'Text', text: /SHELL 1/ })).toBeDefined()
+  await inTerminal.unmount()
 })
 
 // Desktop hands render hooks a tool's result as plain text: the patch can only
