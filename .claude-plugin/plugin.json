@@ -1,6 +1,6 @@
 {
   "name": "glass-signal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Frosted-glass dark look with color-coded tool badges, labeled callouts and a session timeline pane",
   "types": "./types/index.d.ts"
 }

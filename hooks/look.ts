@@ -70,19 +70,31 @@ export const AURORA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 <radialGradient id="violet"><stop offset="0" stop-color="#7b5cff" stop-opacity="0.75"/><stop offset="1" stop-color="#7b5cff" stop-opacity="0"/></radialGradient>
 <radialGradient id="teal"><stop offset="0" stop-color="#1d9e8a" stop-opacity="0.7"/><stop offset="1" stop-color="#1d9e8a" stop-opacity="0"/></radialGradient>
 <radialGradient id="blue"><stop offset="0" stop-color="#2f6fd0" stop-opacity="0.7"/><stop offset="1" stop-color="#2f6fd0" stop-opacity="0"/></radialGradient>
-<radialGradient id="rose"><stop offset="0" stop-color="#c0458a" stop-opacity="0.45"/><stop offset="1" stop-color="#c0458a" stop-opacity="0"/></radialGradient>
+<radialGradient id="rose"><stop offset="0" stop-color="#c0458a" stop-opacity="0.55"/><stop offset="1" stop-color="#c0458a" stop-opacity="0"/></radialGradient>
+<radialGradient id="cyan"><stop offset="0" stop-color="#2a9fc9" stop-opacity="0.55"/><stop offset="1" stop-color="#2a9fc9" stop-opacity="0"/></radialGradient>
+<radialGradient id="amber"><stop offset="0" stop-color="#c7803a" stop-opacity="0.4"/><stop offset="1" stop-color="#c7803a" stop-opacity="0"/></radialGradient>
 </defs>
 <style>
-.drift-a { animation: driftA 70s ease-in-out infinite alternate; }
-.drift-b { animation: driftB 90s ease-in-out infinite alternate; }
-.drift-c { animation: driftC 80s ease-in-out infinite alternate; }
-@keyframes driftA { from { transform: translate(0px, 0px); } to { transform: translate(260px, 140px); } }
-@keyframes driftB { from { transform: translate(0px, 0px); } to { transform: translate(-300px, -120px); } }
-@keyframes driftC { from { transform: translate(0px, 0px); } to { transform: translate(180px, -200px); } }
+.violet { animation: driftA 60s ease-in-out infinite, breathe 70s ease-in-out infinite; }
+.teal { animation: driftB 75s ease-in-out infinite, breathe 90s ease-in-out -45s infinite; }
+.blue { animation: driftC 65s ease-in-out infinite; }
+.rose { animation: driftD 55s ease-in-out infinite, visit 90s ease-in-out infinite; }
+.cyan { animation: driftE 70s ease-in-out infinite, visit 90s ease-in-out -30s infinite; }
+.amber { animation: driftF 60s ease-in-out infinite, visit 90s ease-in-out -60s infinite; }
+@keyframes driftA { 0%, 100% { transform: translate(0px, 0px); } 25% { transform: translate(420px, 180px); } 50% { transform: translate(650px, -60px); } 75% { transform: translate(220px, 320px); } }
+@keyframes driftB { 0%, 100% { transform: translate(0px, 0px); } 30% { transform: translate(-480px, -220px); } 60% { transform: translate(-700px, 120px); } 80% { transform: translate(-250px, -330px); } }
+@keyframes driftC { 0%, 100% { transform: translate(0px, 0px); } 30% { transform: translate(-450px, 300px); } 55% { transform: translate(260px, 420px); } 80% { transform: translate(400px, 100px); } }
+@keyframes driftD { 0%, 100% { transform: translate(0px, 0px); } 35% { transform: translate(-520px, 260px); } 70% { transform: translate(-180px, 520px); } }
+@keyframes driftE { 0%, 100% { transform: translate(0px, 0px); } 35% { transform: translate(560px, -240px); } 70% { transform: translate(820px, 160px); } }
+@keyframes driftF { 0%, 100% { transform: translate(0px, 0px); } 35% { transform: translate(380px, -380px); } 70% { transform: translate(-260px, -220px); } }
+@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+@keyframes visit { 0%, 10%, 70%, 100% { opacity: 0; } 30%, 50% { opacity: 1; } }
 </style>
 <rect width="1600" height="1000" fill="#0d0c22"/>
-<circle class="drift-a" cx="300" cy="250" r="620" fill="url(#violet)"/>
-<circle class="drift-b" cx="1300" cy="700" r="680" fill="url(#teal)"/>
-<circle class="drift-c" cx="900" cy="150" r="520" fill="url(#blue)"/>
-<circle class="drift-a" cx="1250" cy="200" r="380" fill="url(#rose)"/>
+<circle class="violet" cx="300" cy="250" r="620" fill="url(#violet)"/>
+<circle class="teal" cx="1300" cy="700" r="680" fill="url(#teal)"/>
+<circle class="blue" cx="900" cy="150" r="520" fill="url(#blue)"/>
+<circle class="rose" cx="1250" cy="200" r="440" fill="url(#rose)"/>
+<circle class="cyan" cx="250" cy="800" r="480" fill="url(#cyan)"/>
+<circle class="amber" cx="500" cy="850" r="420" fill="url(#amber)"/>
 </svg>`
