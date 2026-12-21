@@ -236,7 +236,7 @@ export const register: Register = on => {
       return next(e)
     }
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={AURORA_SVG} alt="Drifting violet, teal and blue light, with rose, cyan and amber fading in and out" />
+    return <Svg source={AURORA_SVG} alt="Violet, teal and blue light with fainter rose, cyan and amber" />
   })
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {

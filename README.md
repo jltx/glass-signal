@@ -1,6 +1,6 @@
 # glass-signal
 
-A Claude Code mod that restyles the transcript: a dark glass theme over a drifting aurora, colored tool badges, colored callout lines, inline diffs, and a session timeline.
+A Claude Code mod that restyles the transcript: a dark glass theme over a still aurora, colored tool badges, colored callout lines, inline diffs, and a session timeline.
 
 - **Theme:** frosted message cards, light grey body text with white headings.
 - **Tool badges:** READ, SHELL, EDIT, AGENT, WEB and MCP tags on tool rows; failed calls turn red.
