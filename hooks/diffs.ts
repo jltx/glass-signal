@@ -3,6 +3,7 @@ import type { FileDiff, InlineDiffs } from '../types'
 const EDIT_TOOLS = new Set(['Edit', 'Write'])
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
 export const MAX_DIFF_LINES = 40
+const MAX_LINE_LENGTH = 300
 
 type PatchHunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
 type FilePatch = { filePath: string; hunks: PatchHunk[] }
@@ -50,7 +51,10 @@ function filePatchesOf(tool: string, output: unknown): { patches: FilePatch[]; u
     return none
   }
   if (EDIT_TOOLS.has(tool)) {
-    const result = output as { type?: unknown; filePath?: unknown; content?: unknown; structuredPatch?: unknown }
+    const result = output as { type?: unknown; filePath?: unknown; content?: unknown; structuredPatch?: unknown; staged?: unknown }
+    if (result.staged === true) {
+      return none
+    }
     if (result.type === 'create' && typeof result.filePath === 'string' && typeof result.content === 'string') {
       return { patches: [newFilePatch(result.filePath, result.content)], unlistedFileCount: 0 }
     }
@@ -71,6 +75,13 @@ function filePatchesOf(tool: string, output: unknown): { patches: FilePatch[]; u
   return none
 }
 
+// A Code element refuses control characters other than tab, and one drawing holds
+// at most 100,000 characters, which a single minified line can exceed.
+function drawableLine(line: string): string {
+  const printable = line.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g, '')
+  return printable.length > MAX_LINE_LENGTH ? `${printable.slice(0, MAX_LINE_LENGTH)}…` : printable
+}
+
 // Hunks are cut only at hunk boundaries: the diff renderer refuses a hunk cut mid-way.
 export function inlineDiffsFor(tool: string, output: unknown): InlineDiffs | undefined {
   const { patches, unlistedFileCount } = filePatchesOf(tool, output)
@@ -88,7 +99,7 @@ export function inlineDiffsFor(tool: string, output: unknown): InlineDiffs | und
       const isFirstHunkShown = files.length === 0 && shownHunks.length === 0
       if (isFirstHunkShown || shownLineCount + hunk.lines.length <= MAX_DIFF_LINES) {
         shownHunks.push(
-          [`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, ...hunk.lines].join('\n'),
+          [`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, ...hunk.lines.map(drawableLine)].join('\n'),
         )
         shownLineCount += hunk.lines.length
       } else {

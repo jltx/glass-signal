@@ -10,14 +10,14 @@ import type { CalloutStyle } from './palette'
 const OVERVIEW_PANE = 'glass-signal-overview'
 const OVERVIEW_TITLE = 'Session overview'
 const ATTENTION_LABELS = ['NEEDS YOU', 'TODO', 'RISK', 'NOT VERIFIED']
-const MAX_OPEN_CALLOUTS = 50
+const MAX_OPEN_CALLOUTS = 100
 const MAX_PATCHES_PER_FILE = 6
 
 const MAX_STORED_DIFFS = 200
 const MAX_GROUP_DIFF_CALLS = 6
 
 const openCallouts = atom({ plugin: 'glass-signal', key: 'openCallouts' } as const, [], { shape: 'open-callouts-1' })
-const expandedFilePaths = atom({ plugin: 'glass-signal', key: 'expandedFilePaths' } as const, [], { shape: 'expanded-files-1' })
+const expandedFileKey = atom({ plugin: 'glass-signal', key: 'expandedFileKey' } as const, null)
 // Desktop hands render hooks a tool's result as plain text, so each call's patch is
 // kept here when it runs and looked up by call id when its row or group draws.
 const callDiffs = atom({ plugin: 'glass-signal', key: 'callDiffs' } as const, [], { shape: 'call-diffs-1' })
@@ -128,22 +128,25 @@ function byAttentionThenNewest(callouts: readonly OpenCallout[]): OpenCallout[] 
     .sort((left, right) => ATTENTION_LABELS.indexOf(left.label) - ATTENTION_LABELS.indexOf(right.label))
 }
 
-type ChangedFile = { filePath: string; patches: string[]; mayHaveHiddenLines: boolean }
+type ChangedFile = { fileKey: string; filePath: string; patches: string[]; mayHaveHiddenLines: boolean }
 
 function changedFilesNewestFirst(callDiffList: readonly CallDiff[]): ChangedFile[] {
-  const fileByPath = new Map<string, ChangedFile>()
+  const fileByKey = new Map<string, ChangedFile>()
   for (const { diffs } of callDiffList) {
     for (const { filePath, unifiedHunks } of diffs.files) {
-      const earlier = fileByPath.get(filePath)
-      fileByPath.delete(filePath)
-      fileByPath.set(filePath, {
+      // Edits report the path as Claude typed it, shell diffs with backslashes on Windows.
+      const fileKey = filePath.replace(/\\/g, '/')
+      const earlier = fileByKey.get(fileKey)
+      fileByKey.delete(fileKey)
+      fileByKey.set(fileKey, {
+        fileKey,
         filePath,
         patches: [...(earlier?.patches ?? []), unifiedHunks],
         mayHaveHiddenLines: earlier?.mayHaveHiddenLines === true || diffs.hiddenLineCount > 0,
       })
     }
   }
-  return [...fileByPath.values()].reverse()
+  return [...fileByKey.values()].reverse()
 }
 
 function senderLabel(origin: { kind: string }, senderName: string | undefined, taskStatus: string | undefined): string | undefined {
@@ -195,7 +198,7 @@ export const register: Register = on => {
           const isAlreadyOpen = (callout: OpenCallout) =>
             open.some(other => other.label === callout.label && other.text === callout.text)
           return [...open, ...raised.filter(callout => !isAlreadyOpen(callout))].slice(-MAX_OPEN_CALLOUTS)
-        })
+        }, { lasts: 'transcript' })
       }
     }
     return next(e)
@@ -399,8 +402,9 @@ export const register: Register = on => {
     const callouts = byAttentionThenNewest(await read($, openCallouts))
     const storedDiffs = await read($, callDiffs)
     const changedFiles = changedFilesNewestFirst(storedDiffs)
-    const expandedPaths = await read($, expandedFilePaths)
-    const hasUnlistedFiles = storedDiffs.some(({ diffs }) => diffs.hiddenFileCount > 0)
+    const expandedKey = await read($, expandedFileKey)
+    const hasUnlistedFiles =
+      storedDiffs.length === MAX_STORED_DIFFS || storedDiffs.some(({ diffs }) => diffs.hiddenFileCount > 0)
 
     return (
       <Box flexDirection="column" gap="md" backgroundColor="#151733f2" borderStyle="round" borderColor="#ffffff26" padding={1}>
@@ -418,7 +422,7 @@ export const register: Register = on => {
                   <Button
                     key={`done-${callout.id}`}
                     label="Done"
-                    onPress={() => update($, openCallouts, open => open.filter(other => other.id !== callout.id))}
+                    onPress={() => update($, openCallouts, open => open.filter(other => other.id !== callout.id), { lasts: 'transcript' })}
                   />
                 </Box>
                 <Text color={style?.textColor}>{callout.text}</Text>
@@ -429,8 +433,8 @@ export const register: Register = on => {
         <Box flexDirection="column" gap="sm">
           <Text color="#c4c8e6" size="footnote" weight="semibold">{`Changed files · ${changedFiles.length}${hasUnlistedFiles ? '+' : ''}`}</Text>
           {changedFiles.length === 0 && <Text color="#9a9fc4" size="footnote">No files changed yet.</Text>}
-          {changedFiles.map(({ filePath, patches, mayHaveHiddenLines }) => {
-            const isExpanded = expandedPaths.includes(filePath)
+          {changedFiles.map(({ fileKey, filePath, patches, mayHaveHiddenLines }) => {
+            const isExpanded = expandedKey === fileKey
             const earlierPatchCount = Math.max(0, patches.length - MAX_PATCHES_PER_FILE)
             return (
               <Box flexDirection="column" gap="xs">
@@ -439,13 +443,9 @@ export const register: Register = on => {
                     <Text color="#d8dcf0" mono size="footnote" wrap="truncate-start">{filePath}</Text>
                   </Box>
                   <Button
-                    key={`toggle-${filePath}`}
+                    key={`toggle-${fileKey}`}
                     label={isExpanded ? 'Hide' : 'Show'}
-                    onPress={() =>
-                      update($, expandedFilePaths, paths =>
-                        paths.includes(filePath) ? paths.filter(path => path !== filePath) : [...paths, filePath],
-                      )
-                    }
+                    onPress={() => update($, expandedFileKey, openKey => (openKey === fileKey ? null : fileKey))}
                   />
                 </Box>
                 {isExpanded && earlierPatchCount > 0 && (
@@ -458,7 +458,7 @@ export const register: Register = on => {
               </Box>
             )
           })}
-          {hasUnlistedFiles && <Text color="#9a9fc4" size="footnote">Some files from large changes are not listed.</Text>}
+          {hasUnlistedFiles && <Text color="#9a9fc4" size="footnote">Some files from older or very large changes are not listed.</Text>}
         </Box>
       </Box>
     )

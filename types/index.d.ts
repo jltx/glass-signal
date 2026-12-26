@@ -10,7 +10,7 @@ declare module 'claude-code' {
   interface PluginState {
     'glass-signal': {
       openCallouts: Shaped<OpenCallout[]>
-      expandedFilePaths: Shaped<string[]>
+      expandedFileKey: string | null
       callDiffs: Shaped<CallDiff[]>
       turnDiffCallIds: Shaped<string[]>
       isTurnDiffExpanded: boolean

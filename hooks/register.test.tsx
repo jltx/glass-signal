@@ -376,6 +376,11 @@ function finishedTurn(turnId: string, answer: string, agentId?: string) {
 
 test('the overview keeps attention callouts from final replies until Done is pressed', async ($, on) => {
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  const lastsOfEachWrite: unknown[] = []
+  on('state.set', { plugin: 'glass-signal', key: 'openCallouts' }, (_, e, next) => {
+    lastsOfEachWrite.push(e.lasts)
+    return next(e)
+  })
   const reply = '**Fix:** changed it.\n**TODO:** update the docs.\n**Needs you:** pick `main` or `dev`.'
   await $.turn.complete(finishedTurn('turn-1', reply))
   await $.turn.complete(finishedTurn('turn-2', '**TODO:** update the docs.'))
@@ -394,6 +399,8 @@ test('the overview keeps attention callouts from final replies until Done is pre
   await ui.press({ key: 'done-turn-1-1' })
   expect((await ui.find({ type: 'Text', text: /Needs attention/ }))?.text).toBe('Needs attention · 1')
   expect(await ui.find({ type: 'Text', text: /update the docs/ })).toBeUndefined()
+  expect(lastsOfEachWrite.length).toBeGreaterThan(0)
+  expect(lastsOfEachWrite.every(lasts => lasts === 'transcript')).toBe(true)
   await ui.unmount()
 })
 
@@ -425,5 +432,41 @@ test('a newly written file is listed, with a long one cut to the line budget', a
   expect(patchLines[0]).toBe('@@ -0,0 +1,40 @@')
   expect(patchLines.length).toBe(41)
   expect(await ui.find({ type: 'Text', text: /cut short/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a file reported with either slash direction is listed once', async ($, on) => {
+  const reportedPaths = ['C:/src/app.ts', 'C:\\src\\app.ts']
+  answerToolCallsWith(on, () => ({ ...editResult(2, 1), filePath: reportedPaths.shift() }), [])
+  const editFile = () => $.tool.call({ tool: 'Edit', file_path: 'C:/src/app.ts', old_string: 'a', new_string: 'b' })
+  await editFile()
+  await editFile()
+
+  const ui = await $.ui.mount(OVERVIEW)
+  expect((await ui.find({ type: 'Text', text: /Changed files/ }))?.text).toBe('Changed files · 1')
+  await ui.press({ key: 'toggle-C:/src/app.ts' })
+  expect((await ui.findAll({ type: 'Code' })).length).toBe(2)
+  await ui.unmount()
+})
+
+test('control characters and very long lines in a file still draw', async ($, on) => {
+  const content = `\u001b[31mred\f\rend\n${'x'.repeat(200_000)}\n`
+  answerToolCallsWith(on, () => ({ type: 'create', filePath: '/src/odd.txt', content, structuredPatch: [], originalFile: null }), [])
+  await $.tool.call({ tool: 'Write', file_path: '/src/odd.txt', content })
+
+  const ui = await $.ui.mount(OVERVIEW)
+  await ui.press({ key: 'toggle-/src/odd.txt' })
+  const source = String((await ui.find({ type: 'Code' }))?.props.source)
+  expect(source).toContain('+[31mredend')
+  expect(source.length).toBeLessThan(400)
+  await ui.unmount()
+})
+
+test('a write held for review is not listed as changed', async ($, on) => {
+  answerToolCallsWith(on, () => ({ type: 'create', filePath: '/src/held.ts', content: 'x', structuredPatch: [], originalFile: null, staged: true }), [])
+  await $.tool.call({ tool: 'Write', file_path: '/src/held.ts', content: 'x' })
+
+  const ui = await $.ui.mount(OVERVIEW)
+  expect((await ui.find({ type: 'Text', text: /Changed files/ }))?.text).toBe('Changed files · 0')
   await ui.unmount()
 })
