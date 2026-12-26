@@ -6,7 +6,7 @@ A Claude Code mod that restyles the transcript: a dark glass theme over a still 
 - **Tool badges:** READ, SHELL, EDIT, AGENT, WEB and MCP tags on tool rows; failed calls turn red.
 - **Callouts:** lines Claude starts with a bold label (Bottom line, Cause, Fix, Risk, Needs you, Verified, Not verified, Assumption, TODO) are drawn in that label's color. The mod asks Claude to use them.
 - **Inline diffs:** shell commands that changed files, and folded tool groups, show their patches underneath. A "Changes this turn" row above the prompt counts the files the last turn changed; press Show to see the patches.
-- **Session overview:** `/overview` opens a pane with the Needs you, TODO, Risk and Not verified callouts from Claude's final replies, each kept until you press Done, and the files changed this session, each opening to its patches. The callouts come back when a session is resumed; the file list starts over. Notebook edits are not listed.
+- **Session overview:** `/overview` opens a pane with the Needs you, TODO, Risk and Not verified callouts from Claude's final replies, each kept until you press Dismiss or send your next prompt, and the files changed this session, each opening to its patches. The callouts come back when a session is resumed; the file list starts over. Notebook edits are not listed.
 
 Diffs appear only for calls made while the mod is loaded. Shell diffs appear only inside git repositories.
 

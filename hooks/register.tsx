@@ -208,6 +208,7 @@ export const register: Register = on => {
     if (PERSON_PROMPT_ORIGINS.has(e.origin.kind)) {
       await update($, turnDiffCallIds, () => [])
       await update($, isTurnDiffExpanded, () => false)
+      await update($, openCallouts, () => [], { lasts: 'transcript' })
     }
     return next(e)
   })
@@ -420,8 +421,8 @@ export const register: Register = on => {
                     {` ${callout.label} `}
                   </Text>
                   <Button
-                    key={`done-${callout.id}`}
-                    label="Done"
+                    key={`dismiss-${callout.id}`}
+                    label="Dismiss"
                     onPress={() => update($, openCallouts, open => open.filter(other => other.id !== callout.id), { lasts: 'transcript' })}
                   />
                 </Box>

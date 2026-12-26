@@ -374,7 +374,7 @@ function finishedTurn(turnId: string, answer: string, agentId?: string) {
   return { answer, turnId, durationMs: 1, isAborted: false, reason: 'answer', ...(agentId === undefined ? {} : { agentId }) } as const
 }
 
-test('the overview keeps attention callouts from final replies until Done is pressed', async ($, on) => {
+test('the overview keeps attention callouts from final replies until Dismiss is pressed', async ($, on) => {
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const lastsOfEachWrite: unknown[] = []
   on('state.set', { plugin: 'glass-signal', key: 'openCallouts' }, (_, e, next) => {
@@ -396,7 +396,7 @@ test('the overview keeps attention callouts from final replies until Done is pre
   }
 
   const ui = await $.ui.mount(OVERVIEW)
-  await ui.press({ key: 'done-turn-1-1' })
+  await ui.press({ key: 'dismiss-turn-1-1' })
   expect((await ui.find({ type: 'Text', text: /Needs attention/ }))?.text).toBe('Needs attention · 1')
   expect(await ui.find({ type: 'Text', text: /update the docs/ })).toBeUndefined()
   expect(lastsOfEachWrite.length).toBeGreaterThan(0)
@@ -469,4 +469,20 @@ test('a write held for review is not listed as changed', async ($, on) => {
   const ui = await $.ui.mount(OVERVIEW)
   expect((await ui.find({ type: 'Text', text: /Changed files/ }))?.text).toBe('Changed files · 0')
   await ui.unmount()
+})
+
+test('a new prompt from the person clears the callouts, a task notification does not', async ($, on) => {
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const attentionHeading = async () => {
+    const ui = await $.ui.mount(OVERVIEW)
+    const heading = (await ui.find({ type: 'Text', text: /Needs attention/ }))?.text
+    await ui.unmount()
+    return heading
+  }
+  await $.turn.complete(finishedTurn('turn-1', '**Needs you:** pick a branch.'))
+  await $.prompt.submit({ text: 'task finished', origin: { kind: 'task-notification' }, wait: false })
+  expect(await attentionHeading()).toBe('Needs attention · 1')
+  await $.prompt.submit({ text: 'use main', origin: { kind: 'composer' }, wait: false })
+  expect(await attentionHeading()).toBe('Needs attention · 0')
 })
