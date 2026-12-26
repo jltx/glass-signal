@@ -19,6 +19,7 @@ declare module 'claude-code' {
       calls: Shaped<ToolCallRecord[]>
       callDiffs: Shaped<CallDiff[]>
       turnDiffCallIds: Shaped<string[]>
+      isTurnDiffExpanded: boolean
     }
   }
 }
