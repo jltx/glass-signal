@@ -99,44 +99,6 @@ test('a reply with no labels is drawn by the engine', async ($, on) => {
   await ui.unmount()
 })
 
-test('the timeline pane counts tool calls by kind', async ($, on) => {
-  on('command.register', () => ({ value: { command: 'timeline' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'theme' } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('tool.call', () => ({ result: {} }))
-
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'ls' })
-  await $.tool.call({ tool: 'Read', file_path: '/src/app.ts' })
-
-  const ui = await $.ui.mount({
-    plugin: 'glass-signal',
-    component: 'Pane',
-    requestId: 'glass-signal-timeline',
-    surface: 'desktop',
-    props: { title: 'Session timeline', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
-  })
-  expect((await ui.find({ type: 'Text', text: /SHELL 1/ }))?.text).toBe(' SHELL 1 ')
-  expect((await ui.find({ type: 'Text', text: /READ 1/ }))?.text).toBe(' READ 1 ')
-  expect(await ui.find({ type: 'Text', text: /\/src\/app\.ts/ })).toBeDefined()
-  const cells = await ui.find({ type: 'Svg' })
-  expect(String(cells?.props.source).match(/<rect /g)?.length).toBe(2)
-  expect(String(cells?.props.source)).toContain('<title>Read · /src/app.ts</title>')
-  await ui.unmount()
-
-  const inTerminal = await $.ui.mount({
-    plugin: 'glass-signal',
-    component: 'Pane',
-    requestId: 'glass-signal-timeline',
-    surface: 'terminal',
-    props: { title: 'Session timeline', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
-  })
-  expect(await inTerminal.find({ type: 'Svg' })).toBeUndefined()
-  expect(await inTerminal.find({ type: 'Text', text: /SHELL 1/ })).toBeDefined()
-  await inTerminal.unmount()
-})
-
 // Desktop hands render hooks a tool's result as plain text: the patch can only
 // come from the call itself, so each test runs the call first, as the engine would.
 type EngineStandIn = Parameters<TestBody>[1]
@@ -397,5 +359,71 @@ test('a new prompt from the person clears the band', async ($, on) => {
 
   const ui = await $.ui.mount(BAND)
   expect(await ui.find({ type: 'Text', text: /Changes this turn/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+const OVERVIEW = {
+  plugin: 'glass-signal',
+  component: 'Pane',
+  requestId: 'glass-signal-overview',
+  surface: 'desktop',
+  props: { title: 'Session overview', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+} as const
+
+function finishedTurn(turnId: string, answer: string, agentId?: string) {
+  return { answer, turnId, durationMs: 1, isAborted: false, reason: 'answer', ...(agentId === undefined ? {} : { agentId }) } as const
+}
+
+test('the overview keeps attention callouts from final replies until Done is pressed', async ($, on) => {
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const reply = '**Fix:** changed it.\n**TODO:** update the docs.\n**Needs you:** pick `main` or `dev`.'
+  await $.turn.complete(finishedTurn('turn-1', reply))
+  await $.turn.complete(finishedTurn('turn-2', '**TODO:** update the docs.'))
+  await $.turn.complete(finishedTurn('turn-3', '**Risk:** only a subagent said this.', 'agent-1'))
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...OVERVIEW, surface })
+    expect((await ui.find({ type: 'Text', text: /Needs attention/ }))?.text).toBe('Needs attention · 2')
+    expect(await ui.find({ type: 'Text', text: /pick main or dev/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /changed it/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /subagent/ })).toBeUndefined()
+    await ui.unmount()
+  }
+
+  const ui = await $.ui.mount(OVERVIEW)
+  await ui.press({ key: 'done-turn-1-1' })
+  expect((await ui.find({ type: 'Text', text: /Needs attention/ }))?.text).toBe('Needs attention · 1')
+  expect(await ui.find({ type: 'Text', text: /update the docs/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the overview lists each changed file once and opens it to its patches', async ($, on) => {
+  answerToolCallsWith(on, () => editResult(2, 1), [])
+  await $.tool.call({ tool: 'Edit', file_path: '/src/app.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Edit', file_path: '/src/app.ts', old_string: 'b', new_string: 'c' })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...OVERVIEW, surface })
+    expect((await ui.find({ type: 'Text', text: /Changed files/ }))?.text).toBe('Changed files · 1')
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    await ui.press({ key: 'toggle-/src/app.ts' })
+    expect((await ui.findAll({ type: 'Code' })).length).toBe(2)
+    await ui.press({ key: 'toggle-/src/app.ts' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a newly written file is listed, with a long one cut to the line budget', async ($, on) => {
+  const content = Array.from({ length: 100 }, (_, line) => `line ${line}`).join('\n')
+  answerToolCallsWith(on, () => ({ type: 'create', filePath: '/src/new.ts', content, structuredPatch: [], originalFile: null }), [])
+  await $.tool.call({ tool: 'Write', file_path: '/src/new.ts', content })
+
+  const ui = await $.ui.mount(OVERVIEW)
+  await ui.press({ key: 'toggle-/src/new.ts' })
+  const patchLines = String((await ui.find({ type: 'Code' }))?.props.source).split('\n')
+  expect(patchLines[0]).toBe('@@ -0,0 +1,40 @@')
+  expect(patchLines.length).toBe(41)
+  expect(await ui.find({ type: 'Text', text: /cut short/ })).toBeDefined()
   await ui.unmount()
 })

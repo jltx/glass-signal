@@ -10,8 +10,6 @@ const WEB: Swatch = { label: 'WEB', background: '#0f3d3a', foreground: '#7fe0d4'
 const MCP: Swatch = { label: 'MCP', background: '#33303d', foreground: '#d0cce0' }
 const OTHER: Swatch = { label: 'TOOL', background: '#2a2d40', foreground: '#c4c8e6' }
 
-export const TOOL_KINDS: readonly Swatch[] = [READ, SHELL, EDIT, AGENT, WEB, MCP, OTHER]
-
 const KIND_BY_TOOL: Record<string, Swatch> = {
   Read: READ,
   Grep: READ,
@@ -43,10 +41,6 @@ export function toolKind(tool: string): Swatch {
     return BROWSER_TOOL.test(tool) ? WEB : MCP
   }
   return OTHER
-}
-
-export function swatchByLabel(label: string): Swatch {
-  return TOOL_KINDS.find(kind => kind.label === label) ?? OTHER
 }
 
 export type CalloutStyle = {

@@ -1,22 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CallDiff, ToolCallRecord } from '../types'
+import type { CallDiff, OpenCallout } from '../types'
 import { inlineDiffsFor } from './diffs'
 import { AURORA_SVG, colorProblems, LOOK, LOOK_WITHOUT_STYLE, SCENE_NAME } from './look'
-import { CALLOUTS, FAILED_SWATCH, swatchByLabel, TOOL_KINDS, toolKind } from './palette'
+import { CALLOUTS, FAILED_SWATCH, toolKind } from './palette'
 import type { CalloutStyle } from './palette'
 
-const TIMELINE_PANE = 'glass-signal-timeline'
-const TIMELINE_TITLE = 'Session timeline'
-const MAX_RECORDED_CALLS = 400
-const TIMELINE_CELLS = 48
-const FILES_SHOWN = 8
+const OVERVIEW_PANE = 'glass-signal-overview'
+const OVERVIEW_TITLE = 'Session overview'
+const ATTENTION_LABELS = ['NEEDS YOU', 'TODO', 'RISK', 'NOT VERIFIED']
+const MAX_OPEN_CALLOUTS = 50
+const MAX_PATCHES_PER_FILE = 6
 
 const MAX_STORED_DIFFS = 200
 const MAX_GROUP_DIFF_CALLS = 6
 
-const calls = atom({ plugin: 'glass-signal', key: 'calls' } as const, [], { shape: 'calls-1' })
+const openCallouts = atom({ plugin: 'glass-signal', key: 'openCallouts' } as const, [], { shape: 'open-callouts-1' })
+const expandedFilePaths = atom({ plugin: 'glass-signal', key: 'expandedFilePaths' } as const, [], { shape: 'expanded-files-1' })
 // Desktop hands render hooks a tool's result as plain text, so each call's patch is
 // kept here when it runs and looked up by call id when its row or group draws.
 const callDiffs = atom({ plugin: 'glass-signal', key: 'callDiffs' } as const, [], { shape: 'call-diffs-1' })
@@ -28,36 +29,6 @@ const MAX_TURN_DIFF_CALLS = 12
 const APP_DRAWN_DIFF_TOOLS = new Set(['Edit', 'Write'])
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
-
-const CELLS_PER_ROW = 16
-const CELL_WIDTH = 14
-const CELL_HEIGHT = 18
-const CELL_GAP = 4
-const FAILED_CELL_COLOR = '#ff6b6b'
-
-function escapedForXml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-function timelineCellsSvg(recent: readonly ToolCallRecord[]): { source: string; width: number; height: number } {
-  const rowCount = Math.ceil(recent.length / CELLS_PER_ROW)
-  const width = Math.min(recent.length, CELLS_PER_ROW) * (CELL_WIDTH + CELL_GAP) - CELL_GAP
-  const height = rowCount * (CELL_HEIGHT + CELL_GAP) - CELL_GAP
-  const cells = recent.map((call, index) => {
-    const x = (index % CELLS_PER_ROW) * (CELL_WIDTH + CELL_GAP)
-    const y = Math.floor(index / CELLS_PER_ROW) * (CELL_HEIGHT + CELL_GAP)
-    const color = call.hasFailed ? FAILED_CELL_COLOR : swatchByLabel(call.kind).foreground
-    const opacity = call.isDone ? 1 : 0.35
-    const status = call.hasFailed ? ' (failed)' : call.isDone ? '' : ' (running)'
-    const tooltip = escapedForXml(`${call.tool}${call.filePath ? ` · ${call.filePath}` : ''}${status}`)
-    return `<rect x="${x}" y="${y}" width="${CELL_WIDTH}" height="${CELL_HEIGHT}" rx="3" fill="${color}" fill-opacity="${opacity}"><title>${tooltip}</title></rect>`
-  })
-  return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${cells.join('')}</svg>`,
-    width,
-    height,
-  }
-}
 
 function DiffCards({ ui, callDiffList, isShowingPaths }: { ui: Elements; callDiffList: readonly CallDiff[]; isShowingPaths: boolean }) {
   const { Box, Text, Code } = ui
@@ -143,13 +114,36 @@ function splitIntoCallouts(replyText: string): ReplyPart[] {
   return parts
 }
 
-function filePathOf(toolInput: unknown): string | undefined {
-  if (typeof toolInput !== 'object' || toolInput === null) {
-    return undefined
+function attentionCalloutsIn(replyText: string, turnId: string): OpenCallout[] {
+  return splitIntoCallouts(replyText).flatMap((part, partIndex) =>
+    part.kind === 'callout' && ATTENTION_LABELS.includes(part.style.tag.label)
+      ? [{ id: `${turnId}-${partIndex}`, label: part.style.tag.label, text: withoutInlineMarkdown(part.text) }]
+      : [],
+  )
+}
+
+function byAttentionThenNewest(callouts: readonly OpenCallout[]): OpenCallout[] {
+  return [...callouts]
+    .reverse()
+    .sort((left, right) => ATTENTION_LABELS.indexOf(left.label) - ATTENTION_LABELS.indexOf(right.label))
+}
+
+type ChangedFile = { filePath: string; patches: string[]; mayHaveHiddenLines: boolean }
+
+function changedFilesNewestFirst(callDiffList: readonly CallDiff[]): ChangedFile[] {
+  const fileByPath = new Map<string, ChangedFile>()
+  for (const { diffs } of callDiffList) {
+    for (const { filePath, unifiedHunks } of diffs.files) {
+      const earlier = fileByPath.get(filePath)
+      fileByPath.delete(filePath)
+      fileByPath.set(filePath, {
+        filePath,
+        patches: [...(earlier?.patches ?? []), unifiedHunks],
+        mayHaveHiddenLines: earlier?.mayHaveHiddenLines === true || diffs.hiddenLineCount > 0,
+      })
+    }
   }
-  const candidate = (toolInput as { file_path?: unknown; notebook_path?: unknown })
-  const path = candidate.file_path ?? candidate.notebook_path
-  return typeof path === 'string' ? path : undefined
+  return [...fileByPath.values()].reverse()
 }
 
 function senderLabel(origin: { kind: string }, senderName: string | undefined, taskStatus: string | undefined): string | undefined {
@@ -182,16 +176,30 @@ export const register: Register = on => {
       await $.theme.set(LOOK_WITHOUT_STYLE)
     }
 
-    await $.command.register({ name: 'timeline', description: 'Show the session timeline pane' })
-    void $.ui.open({ id: TIMELINE_PANE, title: TIMELINE_TITLE })
+    await $.command.register({ name: 'overview', description: 'Show open callouts and the files changed this session' })
+    void $.ui.open({ id: OVERVIEW_PANE, title: OVERVIEW_TITLE })
 
     return next(e)
   })
 
-  on('command.run', { command: 'timeline' }, async $ => {
-    await $.ui.open({ id: TIMELINE_PANE, title: TIMELINE_TITLE })
-    return { text: 'Session timeline opened.' }
+  on('command.run', { command: 'overview' }, async $ => {
+    await $.ui.open({ id: OVERVIEW_PANE, title: OVERVIEW_TITLE })
+    return { text: 'Session overview opened.' }
   })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const raised = attentionCalloutsIn(e.answer, e.turnId)
+      if (raised.length > 0) {
+        await update($, openCallouts, open => {
+          const isAlreadyOpen = (callout: OpenCallout) =>
+            open.some(other => other.label === callout.label && other.text === callout.text)
+          return [...open, ...raised.filter(callout => !isAlreadyOpen(callout))].slice(-MAX_OPEN_CALLOUTS)
+        })
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     if (PERSON_PROMPT_ORIGINS.has(e.origin.kind)) {
@@ -209,21 +217,8 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const record: ToolCallRecord = {
-      id: e.tool_use_id,
-      tool: e.tool,
-      kind: toolKind(e.tool).label,
-      hasFailed: false,
-      isDone: false,
-      filePath: filePathOf(e),
-    }
-    await update($, calls, list => [...list, record].slice(-MAX_RECORDED_CALLS))
-
     const ran = await next(e)
     const hasFailed = ran.deny !== undefined || ran.isError === true
-    await update($, calls, list =>
-      list.map(call => (call.id === record.id ? { ...call, isDone: true, hasFailed } : call)),
-    )
     const diffs = hasFailed ? undefined : inlineDiffsFor(e.tool, ran.result)
     if (diffs !== undefined) {
       const callDiff: CallDiff = { callId: e.tool_use_id, tool: e.tool, diffs }
@@ -399,67 +394,72 @@ export const register: Register = on => {
     )
   })
 
-  on('ui.render', { component: 'Pane', requestId: TIMELINE_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const recorded = await read($, calls)
+  on('ui.render', { component: 'Pane', requestId: OVERVIEW_PANE }, async ($, e) => {
+    const { Box, Button, Code, Text } = $.ui.resolve(e)
+    const callouts = byAttentionThenNewest(await read($, openCallouts))
+    const storedDiffs = await read($, callDiffs)
+    const changedFiles = changedFilesNewestFirst(storedDiffs)
+    const expandedPaths = await read($, expandedFilePaths)
+    const hasUnlistedFiles = storedDiffs.some(({ diffs }) => diffs.hiddenFileCount > 0)
 
-    if (recorded.length === 0) {
-      return <Text dimColor>No tool calls yet.</Text>
-    }
-
-    const recent = recorded.slice(-TIMELINE_CELLS)
-    const failureCount = recorded.filter(call => call.hasFailed).length
-    const countsByKind = TOOL_KINDS.map(kind => ({
-      kind,
-      count: recorded.filter(call => call.kind === kind.label).length,
-    })).filter(entry => entry.count > 0)
-    const touchedFiles = [...new Set(recorded.map(call => call.filePath).filter((path): path is string => path !== undefined))]
-      .slice(-FILES_SHOWN)
-      .reverse()
-
-    let cells
-    if (e.surface === 'desktop' || e.surface === 'mobile') {
-      const { Svg } = $.ui.resolve(e)
-      const cellsSvg = timelineCellsSvg(recent)
-      cells = (
-        <Svg
-          source={cellsSvg.source}
-          width={cellsSvg.width}
-          height={cellsSvg.height}
-          isInteractive
-          alt={`The last ${recent.length} tool calls as colored cells, oldest first`}
-        />
-      )
-    } else {
-      cells = (
-        <Box flexDirection="row" flexWrap="wrap">
-          {recent.map(call => {
-            const swatch = call.hasFailed ? FAILED_SWATCH : swatchByLabel(call.kind)
-            return <Text backgroundColor={call.isDone ? swatch.foreground : swatch.background}>{' '}</Text>
-          })}
-        </Box>
-      )
-    }
     return (
       <Box flexDirection="column" gap="md" backgroundColor="#151733f2" borderStyle="round" borderColor="#ffffff26" padding={1}>
-        <Text color="#9a9fc4" size="footnote">{`Last ${recent.length} of ${recorded.length} tool calls`}</Text>
-        {cells}
-        <Box flexDirection="row" flexWrap="wrap" gap="sm">
-          {countsByKind.map(({ kind, count }) => (
-            <Text backgroundColor={kind.background} color={kind.foreground} mono size="footnote">{` ${kind.label} ${count} `}</Text>
-          ))}
-          {failureCount > 0 && (
-            <Text backgroundColor={FAILED_SWATCH.background} color={FAILED_SWATCH.foreground} mono size="footnote">{` FAILED ${failureCount} `}</Text>
-          )}
+        <Box flexDirection="column" gap="sm">
+          <Text color="#c4c8e6" size="footnote" weight="semibold">{`Needs attention · ${callouts.length}`}</Text>
+          {callouts.length === 0 && <Text color="#9a9fc4" size="footnote">Nothing open.</Text>}
+          {callouts.map(callout => {
+            const style = CALLOUTS[callout.label.toLowerCase()]
+            return (
+              <Box flexDirection="column" borderStyle="round" borderColor={style?.borderColor} backgroundColor={style?.fillColor} paddingX={1}>
+                <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+                  <Text backgroundColor={style?.tag.background} color={style?.tag.foreground} mono size="footnote" weight="semibold">
+                    {` ${callout.label} `}
+                  </Text>
+                  <Button
+                    key={`done-${callout.id}`}
+                    label="Done"
+                    onPress={() => update($, openCallouts, open => open.filter(other => other.id !== callout.id))}
+                  />
+                </Box>
+                <Text color={style?.textColor}>{callout.text}</Text>
+              </Box>
+            )
+          })}
         </Box>
-        {touchedFiles.length > 0 && (
-          <Box flexDirection="column" gap="xs">
-            <Text color="#9a9fc4" size="footnote">Files touched</Text>
-            {touchedFiles.map(path => (
-              <Text color="#d8dcf0" mono size="footnote" wrap="truncate-start">{path}</Text>
-            ))}
-          </Box>
-        )}
+        <Box flexDirection="column" gap="sm">
+          <Text color="#c4c8e6" size="footnote" weight="semibold">{`Changed files · ${changedFiles.length}${hasUnlistedFiles ? '+' : ''}`}</Text>
+          {changedFiles.length === 0 && <Text color="#9a9fc4" size="footnote">No files changed yet.</Text>}
+          {changedFiles.map(({ filePath, patches, mayHaveHiddenLines }) => {
+            const isExpanded = expandedPaths.includes(filePath)
+            const earlierPatchCount = Math.max(0, patches.length - MAX_PATCHES_PER_FILE)
+            return (
+              <Box flexDirection="column" gap="xs">
+                <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text color="#d8dcf0" mono size="footnote" wrap="truncate-start">{filePath}</Text>
+                  </Box>
+                  <Button
+                    key={`toggle-${filePath}`}
+                    label={isExpanded ? 'Hide' : 'Show'}
+                    onPress={() =>
+                      update($, expandedFilePaths, paths =>
+                        paths.includes(filePath) ? paths.filter(path => path !== filePath) : [...paths, filePath],
+                      )
+                    }
+                  />
+                </Box>
+                {isExpanded && earlierPatchCount > 0 && (
+                  <Text color="#9a9fc4" size="footnote">{`${earlierPatchCount} earlier patches not shown`}</Text>
+                )}
+                {isExpanded && patches.slice(-MAX_PATCHES_PER_FILE).map(patch => <Code source={patch} format="diff" path={filePath} />)}
+                {isExpanded && mayHaveHiddenLines && (
+                  <Text color="#9a9fc4" size="footnote">Long patches are cut short here.</Text>
+                )}
+              </Box>
+            )
+          })}
+          {hasUnlistedFiles && <Text color="#9a9fc4" size="footnote">Some files from large changes are not listed.</Text>}
+        </Box>
       </Box>
     )
   })
