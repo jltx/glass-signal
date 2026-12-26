@@ -320,12 +320,16 @@ export const register: Register = on => {
     const { Box, Button, Text } = ui
     const isExpanded = await read($, isTurnDiffExpanded)
     const changedFileCount = new Set(turnDiffs.flatMap(({ diffs }) => diffs.files.map(file => file.filePath))).size
+    const hasUncountedFiles = turnDiffs.some(({ diffs }) => diffs.hiddenFileCount > 0)
+    const fileCountLabel = hasUncountedFiles
+      ? `${changedFileCount}+ files`
+      : `${changedFileCount} ${changedFileCount === 1 ? 'file' : 'files'}`
     const hiddenCallCount = Math.max(0, turnDiffs.length - MAX_TURN_DIFF_CALLS)
     return (
       <Box flexDirection="column" gap="xs" backgroundColor="#141a2e" borderStyle="round" borderColor="#2a3150" paddingX={1}>
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text color="#c4c8e6" size="footnote" weight="semibold">
-            {`Changes this turn · ${changedFileCount} ${changedFileCount === 1 ? 'file' : 'files'}`}
+            {`Changes this turn · ${fileCountLabel}`}
           </Text>
           <Button
             key="toggle-turn-diff"

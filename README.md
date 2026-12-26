@@ -18,7 +18,7 @@ Mockups of the desktop app with the mod on, using an imaginary project.
 
 ![A reply with a Bottom line, a heading, and Cause, Fix, Risk and Needs you callouts under badged tool rows](docs/transcript.png)
 
-**Inline diffs:** patches under a folded tool group and a shell row, and the "Changes this turn" row above the prompt.
+**Inline diffs:** patches under a folded tool group and a shell row, and the "Changes this turn" row above the prompt, here with its patches shown.
 
 ![Diff cards under a folded tool group and a shell command, with a Changes this turn summary above the prompt](docs/diffs.png)
 

@@ -357,6 +357,23 @@ test('the band starts collapsed, toggles its patches, and collapses again on the
   await nextTurnBand.unmount()
 })
 
+test('the band marks its file count as a minimum when some changed files were left out', async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>nothing from the app</Text>
+  })
+  answerToolCallsWith(
+    on,
+    () => ({ stdout: '', bashEditDiff: { files: [{ filePath: '/src/app.ts', hunks: [patchHunk(2, 1)] }], moreFiles: 9 } }),
+    [],
+  )
+  await $.tool.call({ tool: 'Bash', command: 'format-everything' })
+
+  const ui = await $.ui.mount(BAND)
+  expect((await ui.find({ type: 'Text', text: /Changes this turn/ }))?.text).toBe('Changes this turn · 1+ files')
+  await ui.unmount()
+})
+
 test('the band is empty when the turn changed nothing', async ($, on) => {
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
