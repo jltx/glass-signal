@@ -5,7 +5,7 @@ A Claude Code mod that restyles the transcript: a dark glass theme over a still 
 - **Theme:** frosted message cards, light grey body text with white headings.
 - **Tool badges:** READ, SHELL, EDIT, AGENT, WEB and MCP tags on tool rows; failed calls turn red.
 - **Callouts:** lines Claude starts with a bold label (Bottom line, Cause, Fix, Risk, Needs you, Verified, Not verified, Assumption, TODO) are drawn in that label's color. The mod asks Claude to use them.
-- **Inline diffs:** shell commands that changed files, and folded tool groups, show their patches underneath. A "Changes this turn" row above the prompt lists every patch the last turn made.
+- **Inline diffs:** shell commands that changed files, and folded tool groups, show their patches underneath. A "Changes this turn" row above the prompt counts the files the last turn changed; press Show to see the patches.
 - **Timeline:** `/timeline` opens a pane with the session's tool calls by kind, failures, and files touched.
 
 Diffs appear only for calls made while the mod is loaded. Shell diffs appear only inside git repositories.

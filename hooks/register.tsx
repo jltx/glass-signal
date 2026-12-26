@@ -21,6 +21,7 @@ const calls = atom({ plugin: 'glass-signal', key: 'calls' } as const, [], { shap
 // kept here when it runs and looked up by call id when its row or group draws.
 const callDiffs = atom({ plugin: 'glass-signal', key: 'callDiffs' } as const, [], { shape: 'call-diffs-1' })
 const turnDiffCallIds = atom({ plugin: 'glass-signal', key: 'turnDiffCallIds' } as const, [], { shape: 'turn-diff-ids-1' })
+const isTurnDiffExpanded = atom({ plugin: 'glass-signal', key: 'isTurnDiffExpanded' } as const, false)
 
 const PERSON_PROMPT_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 const MAX_TURN_DIFF_CALLS = 12
@@ -195,6 +196,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (PERSON_PROMPT_ORIGINS.has(e.origin.kind)) {
       await update($, turnDiffCallIds, () => [])
+      await update($, isTurnDiffExpanded, () => false)
     }
     return next(e)
   })
@@ -315,16 +317,24 @@ export const register: Register = on => {
       return next(e)
     }
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Button, Text } = ui
+    const isExpanded = await read($, isTurnDiffExpanded)
     const changedFileCount = new Set(turnDiffs.flatMap(({ diffs }) => diffs.files.map(file => file.filePath))).size
     const hiddenCallCount = Math.max(0, turnDiffs.length - MAX_TURN_DIFF_CALLS)
     return (
       <Box flexDirection="column" gap="xs" backgroundColor="#141a2e" borderStyle="round" borderColor="#2a3150" paddingX={1}>
-        <Text color="#c4c8e6" size="footnote" weight="semibold">
-          {`Changes this turn · ${changedFileCount} ${changedFileCount === 1 ? 'file' : 'files'}`}
-        </Text>
-        <DiffCards ui={ui} callDiffList={turnDiffs.slice(-MAX_TURN_DIFF_CALLS)} isShowingPaths />
-        {hiddenCallCount > 0 && (
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+          <Text color="#c4c8e6" size="footnote" weight="semibold">
+            {`Changes this turn · ${changedFileCount} ${changedFileCount === 1 ? 'file' : 'files'}`}
+          </Text>
+          <Button
+            key="toggle-turn-diff"
+            label={isExpanded ? 'Hide' : 'Show'}
+            onPress={() => update($, isTurnDiffExpanded, wasExpanded => !wasExpanded)}
+          />
+        </Box>
+        {isExpanded && <DiffCards ui={ui} callDiffList={turnDiffs.slice(-MAX_TURN_DIFF_CALLS)} isShowingPaths />}
+        {isExpanded && hiddenCallCount > 0 && (
           <Text color="#9a9fc4" size="footnote">{`${hiddenCallCount} earlier changes this turn not shown`}</Text>
         )}
       </Box>

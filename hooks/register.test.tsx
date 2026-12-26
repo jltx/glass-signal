@@ -318,12 +318,43 @@ test('the band above the prompt shows this turn\'s changes once the turn is done
 
   const ui = await $.ui.mount(BAND)
   expect((await ui.find({ type: 'Text', text: /Changes this turn/ }))?.text).toBe('Changes this turn · 1 file')
-  expect((await ui.find({ type: 'Code' }))?.props.format).toBe('diff')
   await ui.unmount()
 
   const whileWorking = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true } })
   expect(await whileWorking.find({ type: 'Text', text: /Changes this turn/ })).toBeUndefined()
   await whileWorking.unmount()
+})
+
+test('the band starts collapsed, toggles its patches, and collapses again on the next prompt', async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>nothing from the app</Text>
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  answerToolCallsWith(on, () => editResult(2, 1), [])
+  const editFile = () => $.tool.call({ tool: 'Edit', file_path: '/src/app.ts', old_string: 'a', new_string: 'b' })
+  await editFile()
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    await ui.press({ key: 'toggle-turn-diff' })
+    expect((await ui.find({ type: 'Code' }))?.props.format).toBe('diff')
+    await ui.press({ key: 'toggle-turn-diff' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    await ui.unmount()
+  }
+
+  const expandedBand = await $.ui.mount(BAND)
+  await expandedBand.press({ key: 'toggle-turn-diff' })
+  await expandedBand.unmount()
+  await $.prompt.submit({ text: 'next request', origin: { kind: 'composer' }, wait: false })
+  await editFile()
+
+  const nextTurnBand = await $.ui.mount(BAND)
+  expect(await nextTurnBand.find({ type: 'Text', text: /Changes this turn/ })).toBeDefined()
+  expect(await nextTurnBand.find({ type: 'Code' })).toBeUndefined()
+  await nextTurnBand.unmount()
 })
 
 test('the band is empty when the turn changed nothing', async ($, on) => {
